@@ -1,0 +1,27 @@
+# Input for the order-discount Function.
+#
+# Two numbers decide the discount:
+#   - `_redeem_points` cart attribute: how many points the shopper asked to use.
+#     Client-writable, therefore NOT trusted on its own.
+#   - the customer's `loyalty.points_balance` metafield: written only by the app
+#     backend, therefore trusted. The Function caps the request at this balance,
+#     so tampering with the attribute can never over-redeem.
+query RunInput {
+  cart {
+    cost {
+      subtotalAmount {
+        amount
+      }
+    }
+    redeem: attribute(key: "_redeem_points") {
+      value
+    }
+    buyerIdentity {
+      customer {
+        balance: metafield(namespace: "loyalty", key: "points_balance") {
+          value
+        }
+      }
+    }
+  }
+}

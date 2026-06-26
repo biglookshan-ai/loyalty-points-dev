@@ -1,0 +1,91 @@
+// Loyalty programme schema.
+//
+// Design: the points "asset" (lots + ledger) is the stable core and the source
+// of truth. The earn/redeem *gameplay* (rules, redemption method) sits outside
+// it, so swapping the discount mechanism later never touches this data.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// --- Shopify session storage (from @shopify/shopify-app-session-storage-prisma) ---
+model Session {
+  id                  String    @id
+  shop                String
+  state               String
+  isOnline            Boolean   @default(false)
+  scope               String?
+  expires             DateTime?
+  accessToken         String
+  userId              BigInt?
+  firstName           String?
+  lastName            String?
+  email               String?
+  accountOwner        Boolean   @default(false)
+  locale              String?
+  collaborator        Boolean?  @default(false)
+  emailVerified       Boolean?  @default(false)
+  refreshToken        String?
+  refreshTokenExpires DateTime?
+}
+
+// A batch of points earned in one event. Each batch carries its own expiry, so
+// "12 months from the day it was earned" is tracked per batch. Redemptions and
+// expiry draw `remaining` down; the batch is the live-balance source of truth.
+model PointLot {
+  id             String    @id @default(cuid())
+  shop           String
+  customerId     String // gid://shopify/Customer/...
+  earnedAt       DateTime  @default(now())
+  expiresAt      DateTime
+  originalAmount Int
+  remaining      Int // decremented by redemption & expiry; never below 0
+  source         String // signup | first_order | order_earn | bonus | manual
+  sourceOrderId  String? // gid://shopify/Order/...
+  status         String    @default("active") // active | depleted | expired
+
+  @@index([shop, customerId, status, expiresAt])
+  @@index([shop, status, expiresAt]) // expiry sweep
+  @@index([sourceOrderId])
+}
+
+// Append-only audit log. Every movement of points writes one row. Balance from
+// the lots and the sum of ledger deltas must always reconcile.
+model PointLedger {
+  id             String   @id @default(cuid())
+  shop           String
+  customerId     String
+  lotId          String? // which lot this row moved (null for pure summaries)
+  delta          Int // signed: +earn / -redeem / -expire / -refund_reverse
+  type           String // earn | redeem | expire | refund_reverse | manual_adjust
+  orderId        String?
+  // Guards against duplicate webhook delivery: an event may only post once.
+  idempotencyKey String   @unique
+  metadata       Json?
+  createdAt      DateTime @default(now())
+
+  @@index([shop, customerId, createdAt])
+}
+
+// Data-driven earn rules. Double-points / limited promos are rows here, never
+// hard-coded. Highest `priority` among the matches wins for a given line item.
+model EarnRule {
+  id         String    @id @default(cuid())
+  shop       String
+  name       String
+  matchType  String // all | product | collection | tag | vendor
+  matchValue String? // product/collection gid, or tag/vendor string (null for "all")
+  multiplier Float     @default(2.0)
+  startsAt   DateTime?
+  endsAt     DateTime?
+  priority   Int       @default(0)
+  active     Boolean   @default(true)
+  createdAt  DateTime  @default(now())
+
+  @@index([shop, active])
+}

@@ -1,0 +1,17 @@
+api_version = "2026-07"
+
+[[extensions]]
+name = "Loyalty points redemption"
+handle = "loyalty-discount"
+uid = "d3c8525e-7136-5d1b-64d3-78c8dca673b056730320"
+type = "function"
+description = "Applies an order discount for points the customer chose to redeem, capped at their server-controlled balance."
+
+  [[extensions.targeting]]
+  target = "purchase.order-discount.run"
+  input_query = "src/run.graphql"
+  export = "run"
+
+  [extensions.build]
+  command = ""
+  path = "dist/function.wasm"
